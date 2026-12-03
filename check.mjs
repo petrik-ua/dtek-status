@@ -193,8 +193,7 @@ if (fs.existsSync('status.json')) {
 }
 
 if (!json) {
-  const isCron = process.env.GITHUB_EVENT_NAME === 'schedule';
-  if (prevState && isCron) {
+  if (prevState) {
     if (prevState.emerg === 1 && isEndExpired(prevState.end)) {
       const cleared = {
         ok: 1,
