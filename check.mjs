@@ -124,6 +124,31 @@ async function notifySvitlobot(state, { isUpdate = false, prevMsgId = null } = {
   return newMsgId;
 }
 
+async function notifySvitlobotCleared() {
+  const token = process.env.TG_BOT_TOKEN || '';
+  const chatId = process.env.SVITLOBOT_CHAT_ID || '';
+  if (!token || !chatId) return;
+
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chat_id: chatId,
+        text: '✅<b>Аварійні роботи не фіксуються.</b>',
+        parse_mode: 'HTML'
+      })
+    });
+    if (!res.ok) {
+      console.warn('Svitlobot cleared notify failed:', res.status, await res.text());
+    } else {
+      console.log('Svitlobot cleared notification sent.');
+    }
+  } catch (err) {
+    console.warn('Svitlobot cleared notify error:', err?.message || String(err));
+  }
+}
+
 const browser = await chromium.launch({
   headless: true,
   args: ['--disable-blink-features=AutomationControlled', '--no-sandbox']
@@ -229,6 +254,7 @@ if (fs.existsSync('status.json')) {
 if (!json) {
   if (prevState) {
     if (prevState.emerg === 1 && isEndExpired(prevState.end)) {
+      await notifySvitlobotCleared();
       const cleared = {
         ok: 1,
         emerg: 0,
@@ -319,6 +345,9 @@ if (changed) {
       nextState.svitlobot_msg_id = newMsgId;
     }
   } else {
+    if (prevState?.emerg === 1) {
+      await notifySvitlobotCleared();
+    }
     nextState.svitlobot_msg_id = null;
   }
 
