@@ -51,17 +51,21 @@ function isEndExpired(endStr) {
   return Date.now() >= endMs;
 }
 
-async function notifySvitlobot(state) {
+async function notifySvitlobot(state, { isUpdate = false, prevMsgId = null } = {}) {
   const token = process.env.TG_BOT_TOKEN || '';
   const chatId = process.env.SVITLOBOT_CHAT_ID || '';
-  if (!token || !chatId) return;
+  if (!token || !chatId) return null;
 
   // Если в "Світлобот" нужны СТРОГО аварийные ремонтные работы
   // (без общих экстренных отключений), раскомментируйте строку ниже:
-  // if (!state.reason.toLowerCase().includes('ремонт')) return;
+  // if (!state.reason.toLowerCase().includes('ремонт')) return null;
 
   const title = escHtml(state.reason || 'Аварійні ремонтні роботи');
-  const lines = [`⚠️<b>${title}</b>`];
+  const lines = [];
+  if (isUpdate) {
+    lines.push('🔄<b>Оновлено.</b>');
+  }
+  lines.push(`⚠️<b>${title}</b>`);
   if (state.start) {
     lines.push(`Час початку – <b>${escHtml(state.start)}</b>`);
   }
@@ -69,6 +73,8 @@ async function notifySvitlobot(state) {
     const endClean = state.end.replace(/^до\s+/i, '');
     lines.push(`Орієнтовний час відновлення електроенергії – <b>до ${escHtml(endClean)}</b>`);
   }
+
+  let newMsgId = null;
 
   try {
     const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
@@ -80,14 +86,42 @@ async function notifySvitlobot(state) {
         parse_mode: 'HTML'
       })
     });
+    const text = await res.text();
     if (!res.ok) {
-      console.warn('Svitlobot notify failed:', res.status, await res.text());
-    } else {
-      console.log('Svitlobot notification sent.');
+      console.warn('Svitlobot notify failed:', res.status, text);
+      return null;
     }
+    try {
+      const data = JSON.parse(text);
+      newMsgId = data?.result?.message_id ?? null;
+    } catch {}
+    console.log('Svitlobot notification sent. message_id:', newMsgId);
   } catch (err) {
     console.warn('Svitlobot notify error:', err?.message || String(err));
+    return null;
   }
+
+  if (isUpdate && prevMsgId) {
+    try {
+      const delRes = await fetch(`https://api.telegram.org/bot${token}/deleteMessage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          chat_id: chatId,
+          message_id: prevMsgId
+        })
+      });
+      if (!delRes.ok) {
+        console.warn('Svitlobot deleteMessage failed:', delRes.status, await delRes.text());
+      } else {
+        console.log('Previous Svitlobot message deleted:', prevMsgId);
+      }
+    } catch (err) {
+      console.warn('Svitlobot deleteMessage error:', err?.message || String(err));
+    }
+  }
+
+  return newMsgId;
 }
 
 const browser = await chromium.launch({
@@ -202,7 +236,8 @@ if (!json) {
         reason: '',
         start: '',
         end: '',
-        updated: prevState.updated || ''
+        updated: prevState.updated || '',
+        svitlobot_msg_id: null
       };
       fs.writeFileSync('status.json', JSON.stringify(cleared, null, 2) + '\n', 'utf8');
       console.log('DTEK unavailable, but previous emergency end time passed. Cleared status.json.');
@@ -264,7 +299,8 @@ const nextState = {
   reason: subType,
   start: startDate,
   end: endDate,
-  updated
+  updated,
+  svitlobot_msg_id: isEmerg ? (prevState?.svitlobot_msg_id ?? null) : null
 };
 
 const changed =
@@ -275,12 +311,19 @@ const changed =
   prevState.end !== nextState.end;
 
 if (changed) {
+  if (nextState.emerg === 1) {
+    const isUpdate = prevState?.emerg === 1;
+    const prevMsgId = isUpdate ? (prevState?.svitlobot_msg_id ?? null) : null;
+    const newMsgId = await notifySvitlobot(nextState, { isUpdate, prevMsgId });
+    if (newMsgId) {
+      nextState.svitlobot_msg_id = newMsgId;
+    }
+  } else {
+    nextState.svitlobot_msg_id = null;
+  }
+
   fs.writeFileSync('status.json', JSON.stringify(nextState, null, 2) + '\n', 'utf8');
   console.log('Status changed and saved:', JSON.stringify(nextState));
-
-  if (nextState.emerg === 1) {
-    await notifySvitlobot(nextState);
-  }
 } else {
   console.log('No status change. Current:', JSON.stringify({ emerg: nextState.emerg, start: nextState.start, end: nextState.end }));
 }
