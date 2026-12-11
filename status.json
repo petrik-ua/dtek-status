@@ -1,10 +1,10 @@
 {
   "ok": 1,
-  "emerg": 1,
-  "type": "2",
-  "reason": "Аварійні ремонтні роботи",
-  "start": "18:21 11.12.2026",
-  "end": "20:11 11.12.2026",
-  "updated": "18:34 11.12.2026",
-  "svitlobot_msg_id": 300
+  "emerg": 0,
+  "type": "",
+  "reason": "",
+  "start": "",
+  "end": "",
+  "updated": "19:50 11.12.2026",
+  "svitlobot_msg_id": null
 }
